@@ -36,9 +36,10 @@ Data is **downloaded automatically** on first run and cached in `data/raw/extern
 ## Quick Start
 
 ```bash
-# 1. Create virtual environment (recommended)
-python -m venv .venv
-.venv\Scripts\activate        # Windows
+# 1. Create virtual environment (Python 3.12 recommended; 3.14 lacks a LightGBM wheel)
+python3.12 -m venv .venv
+source .venv/bin/activate      # macOS / Linux
+# .venv\Scripts\activate       # Windows
 
 # 2. Install dependencies (needs internet for first data fetch)
 pip install -r requirements.txt
@@ -49,6 +50,9 @@ python -m src.train
 
 # 4. Launch dashboard
 streamlit run dashboard/app.py
+
+# (optional) Run the financial model
+python -m scripts.financial_model
 ```
 
 Re-download fresh data: `python -m src.data_pipeline --refresh`
@@ -68,7 +72,14 @@ nss_open_project/
 │   └── predict.py
 ├── dashboard/app.py
 ├── notebooks/01_model_training.ipynb
-└── docs/resource_allocation_playbook.md
+├── scripts/financial_model.py        # Reproducible cost-benefit / ROI
+└── docs/
+    ├── problem_analysis.md
+    ├── solution_framework.md
+    ├── financial_model.md
+    ├── resource_allocation_playbook.md
+    ├── pitch_deck.md
+    └── DATA_SOURCES.md
 ```
 
 ## Model Approach
@@ -92,11 +103,27 @@ The **7- and 14-day horizons** meet the <20% accuracy target and cover the prima
 
 Run `python -m src.train` to regenerate metrics in `models/metrics.json`.
 
+## Documentation
+
+| Document | Audience |
+|----------|----------|
+| [Problem Analysis](docs/problem_analysis.md) | Context, stakeholders, root causes, scope |
+| [Solution Framework & Rollout](docs/solution_framework.md) | Architecture + phased implementation plan |
+| [Financial Model](docs/financial_model.md) | Cost-benefit, ROI (reproducible) |
+| [Resource Allocation Playbook](docs/resource_allocation_playbook.md) | 1-page field operations guide |
+| [Data Sources](docs/DATA_SOURCES.md) | Provenance & attribution |
+| [Pitch Deck](docs/pitch_deck.md) | Slide-by-slide summary |
+
 ## Deliverables
 
 - [x] Trained model with reproducible notebook and accuracy report
 - [x] Deployment-ready Streamlit dashboard
 - [x] 1-page resource allocation playbook
+- [x] Problem Analysis Report
+- [x] Solution Framework + phased rollout plan
+- [x] Financial Model (reproducible cost-benefit / ROI)
+- [x] Pitch deck
+- [ ] NGO / OSDMA validation partner (Phase 1 — next step)
 
 ## License
 

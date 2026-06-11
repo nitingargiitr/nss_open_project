@@ -64,6 +64,23 @@ data:
     population: "Census of India 2011 (district totals in config)"
     resource_norms: "SPHERE Handbook minimum standards"
 
+# Cost assumptions for the financial model (INR). Order-of-magnitude estimates
+# for Indian humanitarian relief procurement — see docs/financial_model.md.
+unit_costs_inr:
+  drinking_water_liters: 0.5       # treated bulk / tanker supply, per litre
+  dry_rations_kg: 40.0             # rice + dal + oil family ration mix, per kg
+  ors_packets: 8.0                 # WHO-formula ORS sachet, per packet
+  tarpaulin_sheets: 450.0          # standard 4x5 m relief tarpaulin, per sheet
+  medical_kits: 500.0              # basic first-aid / hygiene kit, per kit
+
+financial_model:
+  logistics_predictive_pct: 0.12   # standard pre-positioned freight (% of commodity value)
+  logistics_reactive_pct: 0.35     # expedited / emergency freight premium
+  waste_predictive_pct: 0.05       # spoilage with planned dispatch
+  waste_reactive_pct: 0.20         # over-procurement + spoilage when forecasting blind
+  events_per_year: 2               # major coastal flood / cyclone responses
+  system_cost_inr_per_year: 1200000  # cloud hosting + part-time analyst upkeep
+
 model:
   test_size_days: 90
   lag_features: [1, 3, 7, 14, 30]
