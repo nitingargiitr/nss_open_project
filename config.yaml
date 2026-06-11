@@ -1,0 +1,73 @@
+# Challenge 1.2 — Flood Relief Kit Demand Forecasting
+# Use case: Coastal Odisha district-level resource allocation
+
+project:
+  name: "Odisha Flood Relief Forecast"
+  version: "1.0.0"
+  use_case: "Flood-relief kit demand in coastal Odisha districts"
+
+districts:
+  - name: "Puri"
+    lat: 19.8135
+    lon: 85.8312
+    population: 1698730
+    road_accessibility: 0.82
+    flood_prone_pct: 0.35
+  - name: "Kendrapara"
+    lat: 20.5022
+    lon: 86.4220
+    population: 1440361
+    road_accessibility: 0.68
+    flood_prone_pct: 0.52
+  - name: "Balasore"
+    lat: 21.4942
+    lon: 86.9320
+    population: 2317419
+    road_accessibility: 0.75
+    flood_prone_pct: 0.28
+  - name: "Jagatsinghpur"
+    lat: 20.2620
+    lon: 86.1715
+    population: 1136604
+    road_accessibility: 0.71
+    flood_prone_pct: 0.45
+  - name: "Bhadrak"
+    lat: 21.0544
+    lon: 86.5150
+    population: 1506337
+    road_accessibility: 0.73
+    flood_prone_pct: 0.38
+
+resources:
+  - medical_kits
+  - dry_rations_kg
+  - tarpaulin_sheets
+  - ors_packets
+  - drinking_water_liters
+
+# SPHERE Handbook-inspired per-affected-person daily norms
+sphere_norms:
+  drinking_water_liters: 15.0      # L/person/day
+  dry_rations_kg: 0.45             # kg/person/day (~2100 kcal)
+  ors_packets: 0.1                 # packets/person/day during outbreaks
+  tarpaulin_sheets: 0.04           # ~1 sheet per 25 affected persons
+  medical_kits: 0.02               # ~1 kit per 50 affected persons
+
+data:
+  start_date: "2018-01-01"
+  end_date: "2024-12-31"
+  forecast_horizons: [7, 14, 21, 30]
+
+model:
+  test_size_days: 90
+  lag_features: [1, 3, 7, 14, 30]
+  rolling_windows: [7, 14, 30]
+  random_state: 42
+  target_mape_threshold: 20.0
+
+paths:
+  raw_data: "data/raw/district_daily.csv"
+  processed_data: "data/processed/forecasting_dataset.parquet"
+  model_dir: "models"
+  metrics: "models/metrics.json"
+  feature_importance: "models/feature_importance.csv"
