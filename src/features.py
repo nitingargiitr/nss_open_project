@@ -8,6 +8,17 @@ import pandas as pd
 from src.utils import load_config
 
 
+# Hazard signals used for lag / rolling history.
+HAZARD_COLS = [
+    "rainfall_mm",
+    "river_discharge_m3s",
+    "flood_incidents",
+    "affected_population",
+]
+# Slower-moving drivers used for seasonal-state features.
+SEASONAL_COLS = ["rainfall_mm", "river_discharge_m3s", "affected_population"]
+
+
 def add_calendar_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["day_of_year"] = df["date"].dt.dayofyear
@@ -61,6 +72,48 @@ def add_rolling_features(
     return df
 
 
+def add_seasonal_state_features(
+    df: pd.DataFrame,
+    cols: list[str] | None = None,
+    group_col: str = "district",
+) -> pd.DataFrame:
+    """
+    Longer-memory hazard state: 60/90-day rolling sums and a 14-day EWM.
+    These capture the slow build-up of monsoon/flood conditions that drives
+    multi-week cumulative demand.
+    """
+    cols = cols or SEASONAL_COLS
+    df = df.sort_values([group_col, "date"]).copy()
+    for col in cols:
+        for w in (60, 90):
+            df[f"{col}_rollsum_{w}"] = df.groupby(group_col)[col].transform(
+                lambda s, window=w: s.rolling(window, min_periods=1).sum()
+            )
+        df[f"{col}_ewm"] = df.groupby(group_col)[col].transform(
+            lambda s: s.ewm(span=14, min_periods=1).mean()
+        )
+    return df
+
+
+def add_district_code(df: pd.DataFrame) -> pd.DataFrame:
+    """Stable integer id per district (config order) for use as a categorical."""
+    cfg = load_config()
+    codes = {d["name"]: i for i, d in enumerate(cfg["districts"])}
+    df = df.copy()
+    df["district_id"] = df["district"].map(codes).astype(int)
+    return df
+
+
+def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Full feature pipeline shared by training and inference."""
+    df = add_calendar_features(df)
+    df = add_lag_features(df, target_cols=HAZARD_COLS)
+    df = add_rolling_features(df, cols=HAZARD_COLS)
+    df = add_seasonal_state_features(df)
+    df = add_district_code(df)
+    return df
+
+
 def add_horizon_target(
     df: pd.DataFrame,
     col: str,
@@ -87,21 +140,7 @@ def build_feature_matrix(
     """
     Features at time t predict cumulative target over the next `horizon` days.
     """
-    df = df.copy()
-    df = add_calendar_features(df)
-    df = add_lag_features(
-        df,
-        target_cols=[
-            "rainfall_mm",
-            "river_discharge_m3s",
-            "flood_incidents",
-            "affected_population",
-        ],
-    )
-    df = add_rolling_features(
-        df,
-        cols=["rainfall_mm", "river_discharge_m3s", "flood_incidents", "affected_population"],
-    )
+    df = engineer_features(df.copy())
 
     df[f"target_{target}"] = add_horizon_target(df, target, horizon)
     df = df.dropna(subset=[f"target_{target}"])

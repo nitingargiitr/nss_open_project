@@ -10,26 +10,12 @@ import numpy as np
 import pandas as pd
 
 from src.data_pipeline import build_dataset, fill_data_gaps
-from src.features import add_calendar_features, add_lag_features, add_rolling_features
+from src.features import engineer_features
 from src.utils import PROJECT_ROOT, load_config
 
 
 def _prepare_latest_features(df: pd.DataFrame, feature_cols: list[str]) -> pd.DataFrame:
-    df = df.copy()
-    df = add_calendar_features(df)
-    df = add_lag_features(
-        df,
-        target_cols=[
-            "rainfall_mm",
-            "river_discharge_m3s",
-            "flood_incidents",
-            "affected_population",
-        ],
-    )
-    df = add_rolling_features(
-        df,
-        cols=["rainfall_mm", "river_discharge_m3s", "flood_incidents", "affected_population"],
-    )
+    df = engineer_features(df.copy())
     latest = df.groupby("district").tail(1).copy()
     return latest[feature_cols]
 
@@ -79,11 +65,10 @@ def forecast_resources(
 
     for resource in resources:
         res_mape = horizon_metrics["resources"][resource]["mape"] / 100
-        uplift = 1.05 if resource == "medical_kits" else 1.0
 
         for i, dist in enumerate(districts):
             person_days = float(pred_affected[i])
-            point = person_days * norms[resource] * uplift
+            point = person_days * norms[resource]
             low = point * (1 - res_mape)
             high = point * (1 + res_mape)
             rows.append(

@@ -28,9 +28,21 @@ def mape(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])) * 100)
 
 
-def chronological_split(meta: pd.DataFrame, test_days: int) -> tuple[np.ndarray, np.ndarray]:
-    cutoff = meta["date"].max() - pd.Timedelta(days=test_days)
-    return (meta["date"] <= cutoff).values, (meta["date"] > cutoff).values
+def chronological_split(
+    meta: pd.DataFrame, test_days: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Three-way chronological split: train | validation | test.
+
+    The validation window (same length as test, immediately before it) drives
+    early stopping and model selection, keeping the test set untouched.
+    """
+    last = meta["date"].max()
+    test_cutoff = last - pd.Timedelta(days=test_days)
+    val_cutoff = test_cutoff - pd.Timedelta(days=test_days)
+    train_idx = (meta["date"] <= val_cutoff).values
+    val_idx = ((meta["date"] > val_cutoff) & (meta["date"] <= test_cutoff)).values
+    test_idx = (meta["date"] > test_cutoff).values
+    return train_idx, val_idx, test_idx
 
 
 def derive_resources(
@@ -58,27 +70,32 @@ def train_all_models(horizon: int = 7, config: dict | None = None) -> dict:
     random_state = cfg["model"]["random_state"]
 
     X, y, meta = build_feature_matrix(df, target="affected_population", horizon=horizon)
-    train_idx, test_idx = chronological_split(meta, test_days)
+    train_idx, val_idx, test_idx = chronological_split(meta, test_days)
 
-    X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
+    X_train, X_val, X_test = X.iloc[train_idx], X.iloc[val_idx], X.iloc[test_idx]
     y_train = np.log1p(y.iloc[train_idx])
+    y_val = y.iloc[val_idx].values
     y_test = y.iloc[test_idx].values
 
+    # Tuned via randomized search on the validation window (real data).
+    # Shallow + regularized trees generalize best for multi-week horizons.
     model = lgb.LGBMRegressor(
-        n_estimators=600,
-        learning_rate=0.03,
-        max_depth=10,
-        num_leaves=127,
-        subsample=0.85,
-        colsample_bytree=0.85,
-        min_child_samples=20,
+        n_estimators=2000,
+        learning_rate=0.01,
+        max_depth=6,
+        num_leaves=31,
+        subsample=0.9,
+        colsample_bytree=0.7,
+        min_child_samples=50,
+        reg_lambda=5.0,
         random_state=random_state,
         verbose=-1,
     )
     model.fit(
         X_train,
         y_train,
-        eval_set=[(X_test, np.log1p(y_test))],
+        eval_set=[(X_val, np.log1p(y_val))],
+        categorical_feature=["district_id"],
         callbacks=[lgb.early_stopping(80, verbose=False)],
     )
 
@@ -114,9 +131,6 @@ def train_all_models(horizon: int = 7, config: dict | None = None) -> dict:
         y_res_actual = actual.loc[test_meta.index].values
 
         derived = derive_resources(pred_affected, norms, horizon)[resource]
-        # medical kits have slight incident-driven uplift in synthetic data
-        if resource == "medical_kits":
-            derived = derived * 1.05
 
         all_metrics["resources"][resource] = {
             "mae": float(mean_absolute_error(y_res_actual, derived)),

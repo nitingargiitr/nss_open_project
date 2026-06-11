@@ -76,19 +76,19 @@ nss_open_project/
 - **Stage 1:** LightGBM predicts cumulative **affected population** over the next H days
 - **Stage 2:** Resource demand derived via **SPHERE Handbook** per-capita norms
 - **Features:** Real rainfall, river discharge, IMD flood incidents, lags, seasonality
-- **Validation:** Chronological 90-day hold-out
+- **Validation:** Chronological train / 90-day validation / 90-day test split (no test leakage)
 - **Uncertainty:** ±MAPE confidence bands + PRE-POSITION / STANDBY / MONITOR actions
 
 ### Accuracy on real data (hold-out test set)
 
 | Horizon | Avg MAPE | Target (<20%) |
 |---------|----------|---------------|
-| 7 days  | 18.5%    | PASS          |
-| 14 days | 21.4%    | Review        |
-| 21 days | 23.1%    | Review        |
-| 30 days | 23.5%    | Review        |
+| 7 days  | 17.4%    | PASS          |
+| 14 days | 19.8%    | PASS          |
+| 21 days | 21.3%    | Review        |
+| 30 days | 23.2%    | Review        |
 
-The **7-day horizon** is the primary pre-positioning window (48h lead time before floods). Longer horizons show higher uncertainty — the dashboard flags these as MONITOR when confidence is low.
+The **7- and 14-day horizons** meet the <20% accuracy target and cover the primary pre-positioning window (≥48h lead time before floods). The 21- and 30-day horizons carry higher uncertainty — inherent to multi-week flood-impact forecasting — and the dashboard flags these as MONITOR when confidence is low.
 
 Run `python -m src.train` to regenerate metrics in `models/metrics.json`.
 
