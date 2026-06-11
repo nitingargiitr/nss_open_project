@@ -113,6 +113,7 @@ Run `python -m src.train` to regenerate metrics in `models/metrics.json`.
 | [Resource Allocation Playbook](docs/resource_allocation_playbook.md) | 1-page field operations guide |
 | [Data Sources](docs/DATA_SOURCES.md) | Provenance & attribution |
 | [Pitch Deck](docs/pitch_deck.md) | Slide-by-slide summary |
+| [Partnership Brief](docs/partnership_brief.md) | NGO / OSDMA validation outreach |
 
 ## Deliverables
 
