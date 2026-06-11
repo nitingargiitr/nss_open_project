@@ -53,4 +53,4 @@ Within 72 hours of event closure: compare actual dispatches vs forecast, log var
 
 ---
 
-*Validated against SPHERE Handbook minimum standards. Replace synthetic data with live IMD/NDMA feeds for production deployment.*
+*Validated against SPHERE Handbook minimum standards. Pipeline uses real ERA5 rainfall, GloFAS river discharge, and IMD flood inventory data.*

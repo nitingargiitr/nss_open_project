@@ -93,14 +93,14 @@ def build_feature_matrix(
         df,
         target_cols=[
             "rainfall_mm",
-            "river_gauge_m",
+            "river_discharge_m3s",
             "flood_incidents",
             "affected_population",
         ],
     )
     df = add_rolling_features(
         df,
-        cols=["rainfall_mm", "river_gauge_m", "flood_incidents", "affected_population"],
+        cols=["rainfall_mm", "river_discharge_m3s", "flood_incidents", "affected_population"],
     )
 
     df[f"target_{target}"] = add_horizon_target(df, target, horizon)

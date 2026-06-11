@@ -1,13 +1,12 @@
 """
-Generate realistic synthetic district-level daily data for coastal Odisha.
+Build district-level daily dataset from real open data sources.
 
-The generator encodes documented patterns:
-- Monsoon rainfall peaks (Jun–Sep)
-- Cyclone/Fani (May 2019) and Amphan (May 2020) shock events
-- River gauge correlation with flood incidents
-- SPHERE-norm-derived resource demand from affected population
-
-Replace with real IMD/NDMA/Bhuvan feeds by swapping load_raw_data().
+Sources:
+- Rainfall: Open-Meteo ERA5 reanalysis (aligned with IMD grid patterns)
+- River discharge: Open-Meteo GloFAS v4 (CWC/global hydrology model)
+- Flood events: IFI-Impacts / IMD India Flood Inventory (Zenodo)
+- Population & district attributes: Census 2011 via config.yaml
+- Resource demand: SPHERE Handbook norms × affected population
 """
 
 from __future__ import annotations
@@ -18,119 +17,102 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from src.data_fetchers.ifi_floods import expand_flood_events_to_daily
+from src.data_fetchers.open_meteo import fetch_all_districts
 from src.utils import PROJECT_ROOT, ensure_dirs, load_config
-
-
-def _monsoon_rainfall(day_of_year: int, base: float, rng: np.random.Generator) -> float:
-    """Bell-curve rainfall centered on mid-August (DOY ~230)."""
-    peak = 230
-    seasonal = base * np.exp(-0.5 * ((day_of_year - peak) / 45) ** 2)
-    noise = rng.gamma(2.0, base * 0.15)
-    return max(0.0, seasonal + noise)
-
-
-def _cyclone_shock(date: pd.Timestamp, district: str) -> float:
-    """Historical cyclone impact multipliers on rainfall/incidents."""
-    shocks = {
-        (pd.Timestamp("2019-05-03"), "Puri"): 3.5,
-        (pd.Timestamp("2019-05-03"), "Jagatsinghpur"): 2.8,
-        (pd.Timestamp("2019-05-03"), "Kendrapara"): 2.5,
-        (pd.Timestamp("2020-05-20"), "Balasore"): 2.2,
-        (pd.Timestamp("2020-05-20"), "Bhadrak"): 2.4,
-        (pd.Timestamp("2021-05-26"), "Balasore"): 1.8,
-        (pd.Timestamp("2021-05-26"), "Bhadrak"): 2.0,
-        (pd.Timestamp("2023-10-23"), "Balasore"): 1.6,
-        (pd.Timestamp("2023-10-23"), "Bhadrak"): 1.7,
-    }
-    multiplier = 1.0
-    for (shock_date, dist), m in shocks.items():
-        days_diff = abs((date - shock_date).days)
-        if dist == district and days_diff <= 14:
-            decay = np.exp(-days_diff / 5)
-            multiplier = max(multiplier, 1.0 + (m - 1.0) * decay)
-    return multiplier
 
 
 def _affected_population(
     rainfall_mm: float,
-    river_gauge_m: float,
+    river_discharge_m3s: float,
     flood_prone_pct: float,
     population: int,
     incidents: int,
+    ifi_displaced: float,
 ) -> int:
-    """Estimate daily affected population from hazard signals."""
-    rain_factor = min(1.0, rainfall_mm / 120.0)
-    river_factor = min(1.0, max(0.0, (river_gauge_m - 4.5) / 2.5))
-    incident_factor = min(1.0, incidents / 8.0)
-    severity = 0.45 * rain_factor + 0.35 * river_factor + 0.20 * incident_factor
+    """
+    Estimate daily affected population from real hazard signals.
+    Uses IFI displaced counts when available; otherwise rainfall + discharge model.
+    """
+    if ifi_displaced > 0:
+        return int(min(population, ifi_displaced))
+
+    rain_factor = min(1.0, rainfall_mm / 100.0)
+    river_factor = min(1.0, river_discharge_m3s / 4.0)
+    incident_factor = min(1.0, incidents / 2.0)
+    severity = 0.40 * rain_factor + 0.35 * river_factor + 0.25 * incident_factor
     affected_frac = severity * flood_prone_pct
     return int(population * affected_frac)
 
 
-def generate_synthetic_data(config: dict | None = None) -> pd.DataFrame:
+def build_real_dataset(config: dict | None = None, force_refresh: bool = False) -> pd.DataFrame:
     cfg = config or load_config()
-    rng = np.random.default_rng(42)
-
     start = pd.Timestamp(cfg["data"]["start_date"])
     end = pd.Timestamp(cfg["data"]["end_date"])
-    dates = pd.date_range(start, end, freq="D")
+    districts_cfg = cfg["districts"]
+    district_names = [d["name"] for d in districts_cfg]
     norms = cfg["sphere_norms"]
     resources = cfg["resources"]
+
+    climate = fetch_all_districts(
+        districts_cfg,
+        start_date=start.strftime("%Y-%m-%d"),
+        end_date=end.strftime("%Y-%m-%d"),
+        force_refresh=force_refresh,
+    )
+    floods = expand_flood_events_to_daily(
+        start, end, district_names, force_refresh=force_refresh
+    )
+
+    df = climate.merge(floods, on=["date", "district"], how="left")
+    df["flood_incidents"] = df["flood_incidents"].fillna(0).astype(int)
+    df["ifi_displaced"] = df["ifi_displaced"].fillna(0.0)
+
+    static = {d["name"]: d for d in districts_cfg}
     rows: list[dict] = []
 
-    for district in cfg["districts"]:
-        name = district["name"]
-        pop = district["population"]
-        flood_pct = district["flood_prone_pct"]
-        road_acc = district["road_accessibility"]
-        base_rain = 8.0 + flood_pct * 20
+    for _, row in df.iterrows():
+        dist = row["district"]
+        meta = static[dist]
+        pop = meta["population"]
+        flood_pct = meta["flood_prone_pct"]
 
-        river_base = 4.0 + flood_pct * 2.5
-        incident_base = 0.5 + flood_pct * 3
+        affected = _affected_population(
+            row["rainfall_mm"],
+            row["river_discharge_m3s"],
+            flood_pct,
+            pop,
+            int(row["flood_incidents"]),
+            float(row["ifi_displaced"]),
+        )
 
-        for dt in dates:
-            doy = dt.dayofyear
-            shock = _cyclone_shock(dt, name)
-            rainfall = _monsoon_rainfall(doy, base_rain, rng) * shock
+        record = {
+            "date": row["date"],
+            "district": dist,
+            "lat": meta["lat"],
+            "lon": meta["lon"],
+            "population": pop,
+            "road_accessibility": meta["road_accessibility"],
+            "flood_prone_pct": flood_pct,
+            "rainfall_mm": round(float(row["rainfall_mm"]), 2),
+            "river_discharge_m3s": round(float(row["river_discharge_m3s"]), 2),
+            "flood_incidents": int(row["flood_incidents"]),
+            "affected_population": affected,
+        }
 
-            river_gauge = river_base + 0.04 * rainfall + rng.normal(0, 0.15)
-            river_gauge = max(3.0, river_gauge)
+        incidents = int(row["flood_incidents"])
+        for res in resources:
+            daily_norm = norms[res]
+            demand = affected * daily_norm
+            if res == "medical_kits" and incidents > 0:
+                demand *= 1.0 + min(0.3, 0.1 * incidents)
+            record[res] = max(0, int(round(demand)))
 
-            incidents = max(
-                0,
-                int(rng.poisson(incident_base * shock) + (1 if rainfall > 80 else 0)),
-            )
+        rows.append(record)
 
-            affected = _affected_population(
-                rainfall, river_gauge, flood_pct, pop, incidents
-            )
-
-            record = {
-                "date": dt,
-                "district": name,
-                "lat": district["lat"],
-                "lon": district["lon"],
-                "population": pop,
-                "road_accessibility": road_acc,
-                "flood_prone_pct": flood_pct,
-                "rainfall_mm": round(rainfall, 2),
-                "river_gauge_m": round(river_gauge, 2),
-                "flood_incidents": incidents,
-                "affected_population": affected,
-            }
-
-            for res in resources:
-                daily_norm = norms[res]
-                demand = affected * daily_norm
-                if res == "medical_kits":
-                    demand *= 1.0 + (0.3 if incidents > 3 else 0.0)
-                record[res] = max(0, int(round(demand)))
-
-            rows.append(record)
-
-    df = pd.DataFrame(rows)
-    df["date"] = pd.to_datetime(df["date"])
-    return df.sort_values(["district", "date"]).reset_index(drop=True)
+    out = pd.DataFrame(rows)
+    out["date"] = pd.to_datetime(out["date"])
+    return out.sort_values(["district", "date"]).reset_index(drop=True)
 
 
 def fill_data_gaps(df: pd.DataFrame) -> pd.DataFrame:
@@ -141,7 +123,7 @@ def fill_data_gaps(df: pd.DataFrame) -> pd.DataFrame:
     - District median for remaining gaps
     """
     df = df.copy()
-    sensor_cols = ["rainfall_mm", "river_gauge_m", "flood_incidents"]
+    sensor_cols = ["rainfall_mm", "river_discharge_m3s", "flood_incidents"]
 
     filled_parts = []
     for district, grp in df.groupby("district"):
@@ -155,28 +137,35 @@ def fill_data_gaps(df: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(filled_parts, ignore_index=True)
 
 
-def build_dataset(config: dict | None = None) -> pd.DataFrame:
+def build_dataset(config: dict | None = None, force_refresh: bool = False) -> pd.DataFrame:
     cfg = config or load_config()
-    df = generate_synthetic_data(cfg)
-    df = fill_data_gaps(df)
-    return df
+    df = build_real_dataset(cfg, force_refresh=force_refresh)
+    return fill_data_gaps(df)
 
 
-def save_raw_data(output_path: str | Path | None = None) -> Path:
+def save_raw_data(
+    output_path: str | Path | None = None,
+    force_refresh: bool = False,
+) -> Path:
     cfg = load_config()
     out = Path(output_path or PROJECT_ROOT / cfg["paths"]["raw_data"])
     ensure_dirs(out.parent)
-    df = build_dataset(cfg)
+    df = build_dataset(cfg, force_refresh=force_refresh)
     df.to_csv(out, index=False)
     return out
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate district daily dataset")
+    parser = argparse.ArgumentParser(description="Fetch real data and build district dataset")
     parser.add_argument("--output", type=str, default=None)
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Re-download from Open-Meteo and Zenodo",
+    )
     args = parser.parse_args()
-    path = save_raw_data(args.output)
-    print(f"Saved {path}")
+    path = save_raw_data(args.output, force_refresh=args.refresh)
+    print(f"Saved {path} ({len(pd.read_csv(path)):,} rows)")
 
 
 if __name__ == "__main__":

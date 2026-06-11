@@ -116,9 +116,10 @@ def main() -> None:
         st.divider()
         st.markdown("**Data Sources**")
         st.markdown(
-            "- Synthetic baseline (IMD/NDMA patterns)\n"
-            "- SPHERE Handbook supply norms\n"
-            "- 5 coastal Odisha districts"
+            "- **Rainfall:** Open-Meteo ERA5 reanalysis\n"
+            "- **Floods:** IMD India Flood Inventory (IFI-Impacts)\n"
+            "- **River discharge:** GloFAS via Open-Meteo\n"
+            "- **Norms:** SPHERE Handbook"
         )
 
     model_exists = (PROJECT_ROOT / "models" / "metrics.json").exists()

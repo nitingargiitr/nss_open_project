@@ -11,6 +11,9 @@ streamlit>=1.28.0
 streamlit-folium>=0.18.0
 plotly>=5.18.0
 
+# HTTP for open data APIs
+requests>=2.31.0
+
 # Config
 pyyaml>=6.0
 python-dateutil>=2.8.0

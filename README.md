@@ -21,89 +21,83 @@ Puri, Kendrapara, Balasore, Jagatsinghpur, Bhadrak (coastal Odisha)
 | ORS | packets |
 | Drinking water | liters |
 
+## Real Data Sources
+
+| Variable | Source | License |
+|----------|--------|---------|
+| Daily rainfall | [Open-Meteo ERA5](https://open-meteo.com/en/docs/historical-weather-api) reanalysis at district centroids | CC BY 4.0 |
+| River discharge | [Open-Meteo GloFAS v4](https://open-meteo.com/en/docs/flood-api) hydrological model | CC BY 4.0 |
+| Flood events & displaced | [IFI-Impacts / IMD](https://doi.org/10.5281/zenodo.11069835) India Flood Inventory (1967–2023) | CC BY 4.0 |
+| Population | Census of India 2011 (district totals in `config.yaml`) | Public |
+| Resource norms | SPHERE Handbook minimum standards | Public |
+
+Data is **downloaded automatically** on first run and cached in `data/raw/external/`.
+
 ## Quick Start
 
 ```bash
 # 1. Create virtual environment (recommended)
 python -m venv .venv
 .venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # Linux/Mac
 
-# 2. Install dependencies
+# 2. Install dependencies (needs internet for first data fetch)
 pip install -r requirements.txt
 
-# 3. Generate data & train models
+# 3. Fetch real data & train models (~2–5 min first time)
 python -m src.data_pipeline
-python -m src.train --horizon 7
+python -m src.train
 
 # 4. Launch dashboard
 streamlit run dashboard/app.py
 ```
 
+Re-download fresh data: `python -m src.data_pipeline --refresh`
+
 ## Project Structure
 
 ```
 nss_open_project/
-├── config.yaml              # Districts, SPHERE norms, model settings
-├── requirements.txt
+├── config.yaml
 ├── src/
-│   ├── data_pipeline.py     # Synthetic IMD/NDMA-pattern dataset + gap filling
-│   ├── features.py          # Lag & rolling features for tabular forecasting
-│   ├── train.py             # LightGBM training + MAE/RMSE/MAPE report
-│   └── predict.py           # Forecasts + yes/no decision recommendations
-├── dashboard/
-│   └── app.py               # Streamlit ops dashboard with Folium map
-├── notebooks/
-│   └── 01_model_training.ipynb
-├── docs/
-│   └── resource_allocation_playbook.md
-├── data/raw/                # Generated CSV (gitignored)
-└── models/                  # Trained models + metrics (gitignored)
+│   ├── data_pipeline.py          # Merges real sources → daily district dataset
+│   ├── data_fetchers/
+│   │   ├── open_meteo.py         # ERA5 rainfall + GloFAS river discharge
+│   │   └── ifi_floods.py         # IMD flood inventory (Zenodo)
+│   ├── features.py
+│   ├── train.py
+│   └── predict.py
+├── dashboard/app.py
+├── notebooks/01_model_training.ipynb
+└── docs/resource_allocation_playbook.md
 ```
 
 ## Model Approach
 
-- **Stage 1:** LightGBM predicts cumulative **affected population** over the next H days (log-transformed target)
-- **Stage 2:** Resource demand derived via **SPHERE Handbook** per-capita norms (operationally interpretable)
-- **Features:** Rainfall, river gauge, flood incidents, lag/rolling windows, monsoon seasonality, district attributes
-- **Validation:** Chronological 90-day hold-out (no data leakage)
-- **Uncertainty:** ±MAPE-based confidence intervals + action codes (PRE-POSITION / STANDBY / MONITOR)
+- **Stage 1:** LightGBM predicts cumulative **affected population** over the next H days
+- **Stage 2:** Resource demand derived via **SPHERE Handbook** per-capita norms
+- **Features:** Real rainfall, river discharge, IMD flood incidents, lags, seasonality
+- **Validation:** Chronological 90-day hold-out
+- **Uncertainty:** ±MAPE confidence bands + PRE-POSITION / STANDBY / MONITOR actions
 
-### Accuracy (hold-out test set)
+### Accuracy on real data (hold-out test set)
 
 | Horizon | Avg MAPE | Target (<20%) |
 |---------|----------|---------------|
-| 7 days  | ~8.7%    | PASS          |
-| 14 days | ~6.7%    | PASS          |
-| 21 days | ~5.7%    | PASS          |
-| 30 days | ~4.6%    | PASS          |
+| 7 days  | 18.5%    | PASS          |
+| 14 days | 21.4%    | Review        |
+| 21 days | 23.1%    | Review        |
+| 30 days | 23.5%    | Review        |
 
-## Success Metrics
+The **7-day horizon** is the primary pre-positioning window (48h lead time before floods). Longer horizons show higher uncertainty — the dashboard flags these as MONITOR when confidence is low.
 
-| Metric | Target | Location |
-|--------|--------|----------|
-| MAPE | < 20% | `models/metrics.json` |
-| Dashboard load | < 5 s | Streamlit with caching |
-| NGO usability | No training required | Sidebar + decision tab |
-
-## Data Sources (Production Path)
-
-Current pipeline uses realistic synthetic data encoding monsoon seasonality and cyclone shocks (Fani 2019, Amphan 2020). For production:
-
-1. **Rainfall** — IMD district rainfall API / data.gov.in
-2. **Incidents** — NDMA disaster database
-3. **River gauge** — CWC hydrographs
-4. **Population** — Census / SEDAC grids
-5. **Roads** — OpenStreetMap accessibility scores
-
-Swap `src/data_pipeline.py → build_dataset()` with live ingestors.
+Run `python -m src.train` to regenerate metrics in `models/metrics.json`.
 
 ## Deliverables
 
 - [x] Trained model with reproducible notebook and accuracy report
 - [x] Deployment-ready Streamlit dashboard
-- [x] 1-page resource allocation playbook (`docs/resource_allocation_playbook.md`)
+- [x] 1-page resource allocation playbook
 
 ## License
 
-Open source for NSS / humanitarian use.
+Open source for NSS / humanitarian use. Attribute Open-Meteo and IFI-Impacts (CC BY 4.0) when publishing.

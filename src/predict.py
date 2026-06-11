@@ -21,14 +21,14 @@ def _prepare_latest_features(df: pd.DataFrame, feature_cols: list[str]) -> pd.Da
         df,
         target_cols=[
             "rainfall_mm",
-            "river_gauge_m",
+            "river_discharge_m3s",
             "flood_incidents",
             "affected_population",
         ],
     )
     df = add_rolling_features(
         df,
-        cols=["rainfall_mm", "river_gauge_m", "flood_incidents", "affected_population"],
+        cols=["rainfall_mm", "river_discharge_m3s", "flood_incidents", "affected_population"],
     )
     latest = df.groupby("district").tail(1).copy()
     return latest[feature_cols]

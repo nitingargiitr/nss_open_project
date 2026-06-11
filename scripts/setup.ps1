@@ -12,7 +12,9 @@ if (-not (Test-Path ".venv")) {
 }
 
 .\.venv\Scripts\pip install --cache-dir "$Root\.pip_cache" -r requirements.txt
+Write-Host "Fetching real data (Open-Meteo + IMD flood inventory)..."
 .\.venv\Scripts\python -m src.data_pipeline
+Write-Host "Training models..."
 .\.venv\Scripts\python -m src.train
 
 Write-Host "`nSetup complete. Launch dashboard with:"

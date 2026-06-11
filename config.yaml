@@ -57,6 +57,12 @@ data:
   start_date: "2018-01-01"
   end_date: "2024-12-31"
   forecast_horizons: [7, 14, 21, 30]
+  sources:
+    rainfall: "Open-Meteo ERA5 reanalysis (https://open-meteo.com)"
+    river_discharge: "Open-Meteo GloFAS v4 flood model"
+    flood_events: "IFI-Impacts / IMD India Flood Inventory (Zenodo 10.5281/zenodo.11069835)"
+    population: "Census of India 2011 (district totals in config)"
+    resource_norms: "SPHERE Handbook minimum standards"
 
 model:
   test_size_days: 90
